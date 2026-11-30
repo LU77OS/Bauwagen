@@ -11,6 +11,13 @@ db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
 db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    password TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now'))
+  );
+
   CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -82,6 +89,16 @@ try {
 const existingPassword = db.prepare("SELECT value FROM settings WHERE key = 'password'").get();
 if (!existingPassword) {
   db.prepare("INSERT INTO settings (key, value) VALUES ('password', '1234')").run();
+}
+
+// Seed admin users if not set up yet
+const userCount = db.prepare('SELECT COUNT(*) as c FROM users').get();
+if (userCount.c === 0) {
+  const lucaPw = existingPassword ? existingPassword.value : '1234';
+  const idA = 'id_' + Math.random().toString(36).substr(2, 12);
+  const idB = 'id_' + Math.random().toString(36).substr(2, 12);
+  db.prepare("INSERT INTO users (id, username, password) VALUES (?, ?, ?)").run(idA, 'Luca', lucaPw);
+  db.prepare("INSERT INTO users (id, username, password) VALUES (?, ?, ?)").run(idB, 'Paul', '12345');
 }
 
 const productCount = db.prepare('SELECT COUNT(*) as c FROM products').get();
