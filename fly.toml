@@ -2,6 +2,7 @@ app = "bauwagen-shop"
 primary_region = "fra"
 
 [build]
+  dockerfile = "Dockerfile"
 
 [env]
   PORT = "3000"
