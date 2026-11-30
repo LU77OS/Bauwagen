@@ -101,7 +101,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 .login-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 36px 28px; width: 320px; }
 .login-icon { font-size: 40px; text-align: center; margin-bottom: 16px; }
 .login-title { font-size: 20px; font-weight: 800; text-align: center; margin-bottom: 24px; }
-.login-box input[type=password] { width: 100%; border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 13px 14px; font-size: 16px; margin-bottom: 12px; background: var(--bg); color: var(--text); }
+.login-box input[type=password], .login-box input[type=text] { width: 100%; border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 13px 14px; font-size: 16px; margin-bottom: 12px; background: var(--bg); color: var(--text); }
 .login-box input:focus { outline: none; border-color: var(--green); }
 .login-submit { width: 100%; background: var(--green); color: white; border: none; border-radius: var(--radius-sm); padding: 14px; font-size: 16px; font-weight: 700; cursor: pointer; }
 .login-error { color: var(--red); font-size: 13px; text-align: center; margin-top: 10px; min-height: 20px; }
@@ -243,6 +243,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
   <div class="login-box">
     <div class="login-icon">🔐</div>
     <div class="login-title">Admin Login</div>
+    <input type="text" id="login-user" placeholder="Benutzername" autocomplete="username" onkeydown="if(event.key==='Enter')document.getElementById('login-pw').focus()" style="margin-bottom:10px">
     <input type="password" id="login-pw" placeholder="Passwort" onkeydown="if(event.key==='Enter')doLogin()">
     <button class="login-submit" onclick="doLogin()">Einloggen</button>
     <div class="login-error" id="login-error"></div>
@@ -253,7 +254,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 <!-- ADMIN -->
 <div id="screen-admin" class="screen">
   <div class="admin-header">
-    <div class="admin-title">⚙️ Admin</div>
+    <div>
+      <div class="admin-title">⚙️ Admin</div>
+      <div id="admin-user-label" style="font-size:12px;color:var(--text2);margin-top:2px"></div>
+    </div>
     <button class="kiosk-btn" onclick="goHome()">← Kiosk</button>
   </div>
   <div class="admin-nav">
@@ -261,6 +265,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
     <button class="nav-btn" onclick="switchTab('persons',this)">Personen</button>
     <button class="nav-btn" onclick="switchTab('inventory',this)">Inventur</button>
     <button class="nav-btn" onclick="switchTab('purchase',this)">Einkauf</button>
+    <button class="nav-btn" onclick="switchTab('kpi',this)">Kennzahlen</button>
     <button class="nav-btn" onclick="switchTab('billing',this)">Abrechnung</button>
     <button class="nav-btn" onclick="switchTab('settings',this)">Einstellungen</button>
   </div>
@@ -304,11 +309,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
     </div>
 
     <div id="atab-inventory" class="atab">
-      <div class="section-title">Monatliche Inventur</div>
-      <p style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6">Trage den tatsächlichen Bestand ein. Leer lassen = keine Änderung.</p>
+      <div class="section-title">Inventur / Bestandskontrolle</div>
+      <p style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6">Trage den tatsächlich gezählten Bestand ein. <strong>Soll</strong> = Systemwert, <strong>Ist</strong> = gezählter Wert. Differenzen werden als Fehlbetrag protokolliert.</p>
       <div class="card" id="inv-form"><div class="loading">Lädt...</div></div>
       <button class="btn btn-primary btn-full" onclick="saveInventory()">Inventur speichern</button>
       <div id="inv-diffs" style="margin-top:16px"></div>
+      <div id="inv-fehlbetrag" style="margin-top:20px"></div>
     </div>
 
     <div id="atab-purchase" class="atab">
@@ -325,6 +331,18 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
       <div id="pur-history" style="margin-top:20px"></div>
     </div>
 
+    <div id="atab-kpi" class="atab">
+      <div class="section-title">Kennzahlen</div>
+      <div style="display:flex;gap:8px;margin-bottom:16px">
+        <button class="btn" id="kpi-btn-month" onclick="setKpiPeriod('month')">Monat</button>
+        <button class="btn" id="kpi-btn-quarter" onclick="setKpiPeriod('quarter')">Quartal</button>
+        <button class="btn" id="kpi-btn-all" onclick="setKpiPeriod('all')">Gesamt</button>
+      </div>
+      <div class="stat-grid" id="kpi-stats"></div>
+      <div id="kpi-persons" style="margin-top:16px"></div>
+      <div id="kpi-fehlbetrag" style="margin-top:20px"></div>
+    </div>
+
     <div id="atab-billing" class="atab">
       <div class="section-title">Monatsabrechnung</div>
       <div class="month-row">
@@ -337,8 +355,12 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 
     <div id="atab-settings" class="atab">
       <div class="section-title">Einstellungen</div>
+      <div class="card" style="margin-bottom:14px">
+        <div style="font-size:12px;color:var(--text2);font-weight:600;margin-bottom:4px">ANGEMELDET ALS</div>
+        <div id="settings-username" style="font-size:16px;font-weight:700"></div>
+      </div>
       <div class="card">
-        <div style="font-size:14px;font-weight:700;margin-bottom:14px">Passwort ändern</div>
+        <div style="font-size:14px;font-weight:700;margin-bottom:14px">Eigenes Passwort ändern</div>
         <div class="form-group" style="margin-bottom:10px"><label>Altes Passwort</label><input type="password" id="set-old-pw" placeholder="Aktuelles Passwort"></div>
         <div class="form-group" style="margin-bottom:14px"><label>Neues Passwort</label><input type="password" id="set-new-pw" placeholder="Mindestens 4 Zeichen"></div>
         <button class="btn btn-primary" onclick="changePassword()">Passwort ändern</button>
@@ -350,7 +372,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 
 <script>
 const API = '';
-let state = { persons: [], products: [], cart: {}, currentPerson: null, activeCat: 'Alle', successTimer: null };
+let state = { persons: [], products: [], cart: {}, currentPerson: null, activeCat: 'Alle', successTimer: null, currentUser: null, kpiPeriod: 'month' };
 
 async function api(method, path, body) {
   try {
@@ -525,19 +547,25 @@ async function confirmBooking() {
 
 // ---- LOGIN ----
 function showLogin() {
+  document.getElementById('login-user').value = '';
   document.getElementById('login-pw').value = '';
   document.getElementById('login-error').textContent = '';
   showScreen('screen-login');
 }
 
 async function doLogin() {
+  const username = document.getElementById('login-user').value.trim();
   const pw = document.getElementById('login-pw').value;
+  if (!username) { document.getElementById('login-error').textContent = 'Benutzername eingeben'; return; }
   try {
-    await api('POST', '/api/auth/login', { password: pw });
+    const result = await api('POST', '/api/auth/login', { username, password: pw });
+    state.currentUser = result.username;
+    document.getElementById('admin-user-label').textContent = '👤 ' + result.username;
+    document.getElementById('settings-username').textContent = result.username;
     showScreen('screen-admin');
     loadAdminTab('products');
   } catch(e) {
-    document.getElementById('login-error').textContent = 'Falsches Passwort';
+    document.getElementById('login-error').textContent = 'Falscher Benutzername oder Passwort';
   }
 }
 
@@ -553,9 +581,13 @@ function switchTab(name, btn) {
 function loadAdminTab(name) {
   if (name === 'products') loadAdminProducts();
   if (name === 'persons') loadAdminPersons();
-  if (name === 'inventory') loadInventoryForm();
+  if (name === 'inventory') { loadInventoryForm(); loadInvFehlbetrag(); }
   if (name === 'purchase') { loadPurchaseForm(); loadPurchaseHistory(); }
+  if (name === 'kpi') loadKPI();
   if (name === 'billing') initBilling();
+  if (name === 'settings') {
+    document.getElementById('settings-username').textContent = state.currentUser || '—';
+  }
 }
 
 async function loadAdminProducts() {
@@ -811,10 +843,114 @@ async function changePassword() {
   const oldPw = document.getElementById('set-old-pw').value;
   const newPw = document.getElementById('set-new-pw').value;
   if (!newPw || newPw.length < 4) { toast('Passwort muss mind. 4 Zeichen haben'); return; }
-  await api('POST', '/api/auth/change-password', { oldPassword: oldPw, newPassword: newPw });
+  await api('POST', '/api/auth/change-password', { username: state.currentUser, oldPassword: oldPw, newPassword: newPw });
   document.getElementById('set-old-pw').value = '';
   document.getElementById('set-new-pw').value = '';
   toast('Passwort geändert!');
+}
+
+// ---- KPI ----
+let kpiPeriod = 'month';
+
+function setKpiPeriod(period) {
+  kpiPeriod = period;
+  ['month','quarter','all'].forEach(p => {
+    const btn = document.getElementById('kpi-btn-' + p);
+    btn.classList.toggle('btn-primary', p === period);
+  });
+  loadKPI();
+}
+
+async function loadKPI() {
+  ['month','quarter','all'].forEach(p => {
+    const btn = document.getElementById('kpi-btn-' + p);
+    btn.classList.toggle('btn-primary', p === kpiPeriod);
+  });
+  const data = await api('GET', '/api/kpi?period=' + kpiPeriod);
+
+  const periodLabel = { month: 'Diesen Monat', quarter: 'Dieses Quartal', all: 'Gesamt' }[kpiPeriod];
+  document.getElementById('kpi-stats').innerHTML = `
+    <div class="stat-card"><div class="stat-val">${fmt(data.totalRevenue)}</div><div class="stat-lbl">${periodLabel}</div></div>
+    <div class="stat-card"><div class="stat-val">${data.totalBookings}</div><div class="stat-lbl">Buchungen</div></div>
+    <div class="stat-card"><div class="stat-val" style="color:var(--red)">${fmt(data.totalFehlbetragValue)}</div><div class="stat-lbl">Fehlbetrag (ges.)</div></div>
+    <div class="stat-card"><div class="stat-val" style="color:var(--red)">${data.fehlbetragPercent.toFixed(1)}%</div><div class="stat-lbl">Fehlbetrag/Umsatz</div></div>
+  `;
+
+  const persDiv = document.getElementById('kpi-persons');
+  if (data.persons.length === 0) {
+    persDiv.innerHTML = '<div class="section-title">Personen</div><div class="empty">Keine Buchungen im gewählten Zeitraum</div>';
+  } else {
+    persDiv.innerHTML = '<div class="section-title">Personen</div>' + data.persons.map(p => {
+      const topProducts = Object.entries(p.products).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([n,q])=>q+'× '+n).join(' · ') || '—';
+      return `<div class="card" style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <div style="font-size:15px;font-weight:700">${p.name}</div>
+          <div style="font-size:17px;font-weight:800;color:var(--green)">${fmt(p.total)}</div>
+        </div>
+        <div style="font-size:12px;color:var(--text2)">${p.count} Buchungen · ${topProducts}</div>
+      </div>`;
+    }).join('');
+  }
+
+  const fbDiv = document.getElementById('kpi-fehlbetrag');
+  const withDiff = data.fehlbetrag.filter(r => r.total_diff !== 0);
+  if (withDiff.length === 0) {
+    fbDiv.innerHTML = '<div class="section-title">Fehlbeträge (kumuliert)</div><div class="empty" style="padding:20px 0">Noch keine Differenzen aus Inventuren</div>';
+  } else {
+    fbDiv.innerHTML = '<div class="section-title">Fehlbeträge (kumuliert)</div><div class="card">' +
+      withDiff.map(r => {
+        const val = Math.abs(r.total_diff) * (r.price || 0);
+        const color = r.total_diff < 0 ? 'var(--red)' : 'var(--green)';
+        const sign = r.total_diff > 0 ? '+' : '';
+        return `<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--border);font-size:14px">
+          <span>${r.product_name}</span>
+          <span style="display:flex;gap:10px;align-items:center">
+            <span class="tag" style="background:${r.total_diff < 0 ? 'var(--red-light)' : 'var(--green-light)'};color:${color}">${sign}${r.total_diff} Stk.</span>
+            <span style="color:${color};font-weight:700;font-size:13px">${r.total_diff < 0 ? '−' : '+'}${fmt(val)}</span>
+          </span>
+        </div>`;
+      }).join('') + '</div>';
+  }
+}
+
+// ---- INVENTUR FEHLBETRAG ----
+async function loadInvFehlbetrag() {
+  const { logs, summary } = await api('GET', '/api/inventory/logs');
+  const div = document.getElementById('inv-fehlbetrag');
+  if (!div) return;
+  if (logs.length === 0) { div.innerHTML = ''; return; }
+
+  const withDiff = summary.filter(r => r.total_diff !== 0);
+  let html = '<div class="section-title">Fehlbetrags-Protokoll</div>';
+
+  if (withDiff.length > 0) {
+    html += '<div class="card" style="margin-bottom:12px"><div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">KUMULIERTE DIFFERENZEN</div>';
+    withDiff.forEach(r => {
+      const color = r.total_diff < 0 ? 'var(--red)' : 'var(--green)';
+      const sign = r.total_diff > 0 ? '+' : '';
+      html += `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);font-size:14px">
+        <span>${r.product_name}</span>
+        <span style="color:${color};font-weight:700">${sign}${r.total_diff} Stk.</span>
+      </div>`;
+    });
+    html += '</div>';
+  }
+
+  html += '<div class="card"><div style="font-size:12px;font-weight:700;color:var(--text2);margin-bottom:8px">LETZTE INVENTUREN</div>';
+  logs.slice(0, 20).forEach(l => {
+    const date = new Date(l.created_at).toLocaleDateString('de-DE', { day:'numeric', month:'short', year:'numeric' });
+    const color = l.diff < 0 ? 'var(--red)' : l.diff > 0 ? 'var(--green)' : 'var(--text3)';
+    const sign = l.diff > 0 ? '+' : '';
+    html += `<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 0;border-bottom:1px solid var(--border);font-size:13px">
+      <span><span style="color:var(--text2);font-size:11px">${date} · </span>${l.product_name}</span>
+      <span style="display:flex;gap:8px">
+        <span style="color:var(--text3);font-size:11px">Soll ${l.expected} / Ist ${l.actual}</span>
+        <span style="color:${color};font-weight:700">${sign}${l.diff}</span>
+      </span>
+    </div>`;
+  });
+  html += '</div>';
+  div.innerHTML = html;
 }
 
 goHome();

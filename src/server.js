@@ -18,22 +18,23 @@ function getMonthKey(date) {
 // ---- AUTH ----
 
 app.post('/api/auth/login', (req, res) => {
-  const { password } = req.body;
-  const row = db.prepare("SELECT value FROM settings WHERE key = 'password'").get();
-  if (row && row.value === password) {
-    res.json({ ok: true });
+  const { username, password } = req.body;
+  if (!username || !password) return res.status(400).json({ error: 'Benutzername und Passwort erforderlich' });
+  const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
+  if (user && user.password === password) {
+    res.json({ ok: true, username: user.username });
   } else {
-    res.status(401).json({ ok: false, error: 'Falsches Passwort' });
+    res.status(401).json({ ok: false, error: 'Falscher Benutzername oder Passwort' });
   }
 });
 
 app.post('/api/auth/change-password', (req, res) => {
-  const { oldPassword, newPassword } = req.body;
-  const row = db.prepare("SELECT value FROM settings WHERE key = 'password'").get();
-  if (!row || row.value !== oldPassword) {
+  const { username, oldPassword, newPassword } = req.body;
+  const user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
+  if (!user || user.password !== oldPassword) {
     return res.status(401).json({ error: 'Altes Passwort falsch' });
   }
-  db.prepare("UPDATE settings SET value = ? WHERE key = 'password'").run(newPassword);
+  db.prepare('UPDATE users SET password = ? WHERE username = ?').run(newPassword, username);
   res.json({ ok: true });
 });
 
@@ -199,6 +200,16 @@ app.post('/api/purchases', (req, res) => {
 
 // ---- INVENTORY ----
 
+app.get('/api/inventory/logs', (req, res) => {
+  const logs = db.prepare('SELECT * FROM inventory_logs ORDER BY created_at DESC LIMIT 100').all();
+  const summary = db.prepare(`
+    SELECT product_name, SUM(diff) as total_diff, p.price
+    FROM inventory_logs il LEFT JOIN products p ON il.product_id = p.id
+    GROUP BY il.product_name ORDER BY total_diff ASC
+  `).all();
+  res.json({ logs, summary });
+});
+
 app.post('/api/inventory', (req, res) => {
   const { items } = req.body;
   const diffs = [];
@@ -242,6 +253,74 @@ app.get('/api/billing/:month', (req, res) => {
   const months = db.prepare("SELECT DISTINCT month FROM bookings ORDER BY month DESC").all().map(r => r.month);
 
   res.json({ month, persons: result, totalRevenue, totalBookings: bookings.length, months });
+});
+
+// ---- KPI ----
+
+app.get('/api/kpi', (req, res) => {
+  const { period } = req.query;
+  const now = new Date();
+  let whereClause = '';
+  let params = [];
+
+  if (period === 'quarter') {
+    const months = [];
+    for (let i = 0; i < 3; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      months.push(getMonthKey(d));
+    }
+    whereClause = 'WHERE b.month IN (' + months.map(() => '?').join(',') + ')';
+    params = months;
+  } else if (period === 'all') {
+    whereClause = '';
+    params = [];
+  } else {
+    whereClause = 'WHERE b.month = ?';
+    params = [getMonthKey()];
+  }
+
+  const bookingRows = db.prepare(`SELECT b.id, b.person_id, b.person_name, b.total FROM bookings b ${whereClause} ORDER BY b.created_at DESC`).all(...params);
+  const totalRevenue = bookingRows.reduce((s, b) => s + b.total, 0);
+
+  const bookingIds = bookingRows.map(b => b.id);
+  let items = [];
+  if (bookingIds.length > 0) {
+    items = db.prepare('SELECT * FROM booking_items WHERE booking_id IN (' + bookingIds.map(() => '?').join(',') + ')').all(...bookingIds);
+  }
+
+  const personMap = {};
+  bookingRows.forEach(b => {
+    if (!personMap[b.person_id]) personMap[b.person_id] = { name: b.person_name, total: 0, count: 0, products: {} };
+    personMap[b.person_id].total += b.total;
+    personMap[b.person_id].count += 1;
+  });
+  items.forEach(item => {
+    const booking = bookingRows.find(b => b.id === item.booking_id);
+    if (booking && personMap[booking.person_id]) {
+      const pm = personMap[booking.person_id].products;
+      pm[item.product_name] = (pm[item.product_name] || 0) + item.qty;
+    }
+  });
+  const persons = Object.values(personMap).sort((a, b) => b.total - a.total);
+
+  const fehlbetrag = db.prepare(`
+    SELECT il.product_name, SUM(il.diff) as total_diff, p.price
+    FROM inventory_logs il LEFT JOIN products p ON il.product_id = p.id
+    GROUP BY il.product_name ORDER BY total_diff ASC
+  `).all();
+  const totalFehlbetragValue = fehlbetrag.filter(r => r.total_diff < 0)
+    .reduce((s, r) => s + Math.abs(r.total_diff) * (r.price || 0), 0);
+  const allTimeRevenue = db.prepare('SELECT SUM(total) as t FROM bookings').get().t || 0;
+
+  res.json({
+    period: period || 'month',
+    totalRevenue,
+    totalBookings: bookingRows.length,
+    persons,
+    fehlbetrag,
+    totalFehlbetragValue,
+    fehlbetragPercent: allTimeRevenue > 0 ? (totalFehlbetragValue / allTimeRevenue * 100) : 0
+  });
 });
 
 // ---- STATS ----
